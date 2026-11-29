@@ -3,19 +3,38 @@ package com.example.smmbot;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class Automation {
 
     private Automation() {
+    }
+
+    private static final class OrderStatusTask {
+        final long orderDbId;
+        final String panelOrderId;
+        final String apiUrl;
+        final String apiKey;
+
+        OrderStatusTask(
+                long orderDbId,
+                String panelOrderId,
+                String apiUrl,
+                String apiKey
+        ) {
+            this.orderDbId = orderDbId;
+            this.panelOrderId = panelOrderId;
+            this.apiUrl = apiUrl;
+            this.apiKey = apiKey;
+        }
     }
 
     public static void processChannelPost(JsonNode post) {
@@ -30,9 +49,19 @@ public final class Automation {
             }
 
             String username = chat.path("username").asText("");
-            String targetUrl = username.isEmpty()
-                    ? ""
-                    : "https://t.me/" + username + "/" + postId;
+            String targetUrl = createTargetUrl(
+                    telegramChannelId,
+                    username,
+                    postId
+            );
+
+            if (targetUrl.isEmpty()) {
+                System.err.println(
+                        "Could not create target URL for channel "
+                                + telegramChannelId
+                );
+                return;
+            }
 
             processAssignedServices(
                     telegramChannelId,
@@ -41,9 +70,41 @@ public final class Automation {
             );
 
         } catch (Exception e) {
-            System.err.println("Channel post processing failed: " + e.getMessage());
+            System.err.println(
+                    "Channel post processing failed: " + e.getMessage()
+            );
             e.printStackTrace();
         }
+    }
+
+    private static String createTargetUrl(
+            long channelId,
+            String username,
+            long postId
+    ) {
+        if (username != null && !username.trim().isEmpty()) {
+            String cleanUsername = username.trim().replaceFirst("^@", "");
+
+            return "https://t.me/"
+                    + cleanUsername
+                    + "/"
+                    + postId;
+        }
+
+        String channelIdText = String.valueOf(channelId);
+
+        if (channelIdText.startsWith("-100")) {
+            String internalId = channelIdText.substring(4);
+
+            if (!internalId.isEmpty()) {
+                return "https://t.me/c/"
+                        + internalId
+                        + "/"
+                        + postId;
+            }
+        }
+
+        return "";
     }
 
     private static void processAssignedServices(
@@ -58,8 +119,6 @@ public final class Automation {
                     cs.service_id AS service_db_id,
                     cs.quantity,
                     s.service_id AS panel_service_id,
-                    s.name AS service_name,
-                    p.id AS panel_id,
                     p.api_url,
                     p.api_key
                 FROM channels c
@@ -71,7 +130,10 @@ public final class Automation {
                   AND cs.is_active = TRUE
                   AND s.is_active = TRUE
                   AND p.is_active = TRUE
+                ORDER BY cs.id
                 """;
+
+        List<Map<String, Object>> assignedServices = new ArrayList<>();
 
         try (Connection connection = Database.getConnection();
              PreparedStatement statement = connection.prepareStatement(query)) {
@@ -80,29 +142,34 @@ public final class Automation {
 
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
+                    Map<String, Object> service = new LinkedHashMap<>();
 
-                    long channelDbId = rs.getLong("channel_db_id");
-                    long serviceDbId = rs.getLong("service_db_id");
-                    long quantity = rs.getLong("quantity");
-
-                    String panelServiceId =
-                            rs.getString("panel_service_id");
-
-                    String apiUrl = rs.getString("api_url");
-                    String apiKey = rs.getString("api_key");
-
-                    createOrder(
-                            channelDbId,
-                            serviceDbId,
-                            postId,
-                            quantity,
-                            targetUrl,
-                            panelServiceId,
-                            apiUrl,
-                            apiKey
+                    service.put("channelDbId", rs.getLong("channel_db_id"));
+                    service.put("serviceDbId", rs.getLong("service_db_id"));
+                    service.put("quantity", rs.getLong("quantity"));
+                    service.put(
+                            "panelServiceId",
+                            rs.getString("panel_service_id")
                     );
+                    service.put("apiUrl", rs.getString("api_url"));
+                    service.put("apiKey", rs.getString("api_key"));
+
+                    assignedServices.add(service);
                 }
             }
+        }
+
+        for (Map<String, Object> service : assignedServices) {
+            createOrder(
+                    (Long) service.get("channelDbId"),
+                    (Long) service.get("serviceDbId"),
+                    postId,
+                    (Long) service.get("quantity"),
+                    targetUrl,
+                    (String) service.get("panelServiceId"),
+                    (String) service.get("apiUrl"),
+                    (String) service.get("apiKey")
+            );
         }
     }
 
@@ -116,6 +183,10 @@ public final class Automation {
             String apiUrl,
             String apiKey
     ) {
+
+        if (quantity <= 0 || targetUrl == null || targetUrl.isEmpty()) {
+            return;
+        }
 
         long orderDbId;
 
@@ -152,7 +223,9 @@ public final class Automation {
             }
 
         } catch (SQLException e) {
-            System.err.println("Could not create order: " + e.getMessage());
+            System.err.println(
+                    "Could not create order: " + e.getMessage()
+            );
             return;
         }
 
@@ -170,13 +243,12 @@ public final class Automation {
                     params
             );
 
-            if (result.has("error")) {
-                updateOrder(
-                        orderDbId,
-                        "failed",
-                        null,
-                        result.path("error").asText()
-                );
+            if (result == null || result.has("error")) {
+                String error = result == null
+                        ? "Empty response from panel"
+                        : result.path("error").asText("Panel returned an error");
+
+                updateOrder(orderDbId, "failed", null, null, null, error);
                 return;
             }
 
@@ -186,6 +258,8 @@ public final class Automation {
                 updateOrder(
                         orderDbId,
                         "failed",
+                        null,
+                        null,
                         null,
                         "Panel did not return an order ID"
                 );
@@ -198,6 +272,8 @@ public final class Automation {
             updateOrder(
                     orderDbId,
                     "failed",
+                    null,
+                    null,
                     null,
                     e.getMessage()
             );
@@ -213,6 +289,7 @@ public final class Automation {
                 UPDATE orders
                 SET panel_order_id = ?,
                     status = 'processing',
+                    error_message = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """;
@@ -222,6 +299,7 @@ public final class Automation {
 
             statement.setString(1, panelOrderId);
             statement.setLong(2, orderDbId);
+
             statement.executeUpdate();
         }
     }
@@ -230,6 +308,8 @@ public final class Automation {
             long orderDbId,
             String status,
             BigDecimal charge,
+            Long startCount,
+            Long remains,
             String error
     ) {
 
@@ -237,6 +317,8 @@ public final class Automation {
                 UPDATE orders
                 SET status = ?,
                     charge = COALESCE(?, charge),
+                    start_count = COALESCE(?, start_count),
+                    remains = COALESCE(?, remains),
                     error_message = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
@@ -247,13 +329,28 @@ public final class Automation {
 
             statement.setString(1, status);
             statement.setBigDecimal(2, charge);
-            statement.setString(3, error);
-            statement.setLong(4, orderDbId);
+
+            if (startCount == null) {
+                statement.setNull(3, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(3, startCount);
+            }
+
+            if (remains == null) {
+                statement.setNull(4, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(4, remains);
+            }
+
+            statement.setString(5, error);
+            statement.setLong(6, orderDbId);
 
             statement.executeUpdate();
 
         } catch (SQLException e) {
-            System.err.println("Order update failed: " + e.getMessage());
+            System.err.println(
+                    "Order update failed: " + e.getMessage()
+            );
         }
     }
 
@@ -273,50 +370,99 @@ public final class Automation {
                 ORDER BY o.id
                 """;
 
+        List<OrderStatusTask> tasks = new ArrayList<>();
+
         try (Connection connection = Database.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(query)) {
+             PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rs = statement.executeQuery()) {
 
             while (rs.next()) {
-
-                long orderDbId = rs.getLong("id");
-                String panelOrderId = rs.getString("panel_order_id");
-
-                Map<String, String> params = new LinkedHashMap<>();
-
-                params.put("action", "status");
-                params.put("order", panelOrderId);
-
-                try {
-                    JsonNode result = HttpApi.panelRequest(
-                            rs.getString("api_url"),
-                            rs.getString("api_key"),
-                            params
-                    );
-
-                    String status = result.path("status").asText("processing")
-                            .toLowerCase();
-
-                    if (!isKnownStatus(status)) {
-                        status = "processing";
-                    }
-
-                    BigDecimal charge = result.hasNonNull("charge")
-                            ? result.path("charge").decimalValue()
-                            : null;
-
-                    updateOrder(orderDbId, status, charge, null);
-
-                } catch (Exception e) {
-                    System.err.println(
-                            "Status check failed for order "
-                                    + orderDbId + ": " + e.getMessage()
-                    );
-                }
+                tasks.add(new OrderStatusTask(
+                        rs.getLong("id"),
+                        rs.getString("panel_order_id"),
+                        rs.getString("api_url"),
+                        rs.getString("api_key")
+                ));
             }
 
         } catch (SQLException e) {
-            System.err.println("Could not load pending orders: " + e.getMessage());
+            System.err.println(
+                    "Could not load pending orders: " + e.getMessage()
+            );
+            return;
+        }
+
+        for (OrderStatusTask task : tasks) {
+            checkSingleOrder(task);
+        }
+    }
+
+    private static void checkSingleOrder(OrderStatusTask task) {
+
+        Map<String, String> params = new LinkedHashMap<>();
+
+        params.put("action", "status");
+        params.put("order", task.panelOrderId);
+
+        try {
+            JsonNode result = HttpApi.panelRequest(
+                    task.apiUrl,
+                    task.apiKey,
+                    params
+            );
+
+            if (result == null || result.has("error")) {
+                System.err.println(
+                        "Panel status error for order "
+                                + task.orderDbId
+                );
+                return;
+            }
+
+            String status = result.path("status")
+                    .asText("processing")
+                    .trim()
+                    .toLowerCase();
+
+            if (!isKnownStatus(status)) {
+                System.err.println(
+                        "Unknown status for order " + task.orderDbId
+                );
+                return;
+            }
+
+            if (status.equals("cancelled")) {
+                status = "canceled";
+            }
+
+            BigDecimal charge = result.hasNonNull("charge")
+                    ? result.path("charge").decimalValue()
+                    : null;
+
+            Long startCount = result.hasNonNull("start_count")
+                    ? result.path("start_count").asLong()
+                    : null;
+
+            Long remains = result.hasNonNull("remains")
+                    ? result.path("remains").asLong()
+                    : null;
+
+            updateOrder(
+                    task.orderDbId,
+                    status,
+                    charge,
+                    startCount,
+                    remains,
+                    null
+            );
+
+        } catch (Exception e) {
+            System.err.println(
+                    "Status check failed for order "
+                            + task.orderDbId
+                            + ": "
+                            + e.getMessage()
+            );
         }
     }
 
@@ -330,3 +476,4 @@ public final class Automation {
                 || status.equals("failed");
     }
 }
+

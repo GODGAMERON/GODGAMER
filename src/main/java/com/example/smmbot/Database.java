@@ -41,7 +41,7 @@ public final class Database {
                 name VARCHAR(255) NOT NULL,
                 api_url TEXT NOT NULL,
                 api_key TEXT NOT NULL,
-                is_active BOOLEAN DEFAULT TRUE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """,
@@ -58,7 +58,7 @@ public final class Database {
                 rate NUMERIC(18,6),
                 min_quantity BIGINT DEFAULT 1,
                 max_quantity BIGINT DEFAULT 0,
-                is_active BOOLEAN DEFAULT TRUE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 UNIQUE(panel_id, service_id)
             )
             """,
@@ -69,7 +69,7 @@ public final class Database {
                 channel_id BIGINT UNIQUE,
                 channel_username VARCHAR(255),
                 channel_title TEXT,
-                is_active BOOLEAN DEFAULT TRUE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """,
@@ -82,7 +82,7 @@ public final class Database {
                 service_id BIGINT NOT NULL REFERENCES services(id)
                     ON DELETE CASCADE,
                 quantity BIGINT NOT NULL DEFAULT 1,
-                is_active BOOLEAN DEFAULT TRUE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 UNIQUE(channel_id, service_id),
                 CHECK (quantity > 0)
             )
@@ -97,7 +97,7 @@ public final class Database {
                 panel_order_id VARCHAR(100),
                 quantity BIGINT NOT NULL,
                 target_url TEXT,
-                status VARCHAR(50) DEFAULT 'pending',
+                status VARCHAR(50) NOT NULL DEFAULT 'pending',
                 charge NUMERIC(18,6),
                 start_count BIGINT,
                 remains BIGINT,
@@ -119,8 +119,23 @@ public final class Database {
             """,
 
             """
+            CREATE INDEX IF NOT EXISTS idx_orders_channel
+            ON orders(channel_id)
+            """,
+
+            """
             CREATE INDEX IF NOT EXISTS idx_channels_active
             ON channels(is_active)
+            """,
+
+            """
+            CREATE INDEX IF NOT EXISTS idx_channel_services_active
+            ON channel_services(is_active)
+            """,
+
+            """
+            CREATE INDEX IF NOT EXISTS idx_orders_panel_order
+            ON orders(panel_order_id)
             """,
 
             """
@@ -134,8 +149,16 @@ public final class Database {
         try (Connection connection = getConnection();
              Statement statement = connection.createStatement()) {
 
-            for (String query : queries) {
-                statement.execute(query);
+            for (int i = 0; i < queries.length; i++) {
+                try {
+                    statement.execute(queries[i]);
+                } catch (SQLException e) {
+                    throw new SQLException(
+                        "Database initialization failed at query "
+                        + (i + 1) + ": " + e.getMessage(),
+                        e
+                    );
+                }
             }
         }
 

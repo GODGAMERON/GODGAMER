@@ -917,3 +917,9 @@ async def get_report(hours, channel_id=None):
 
 
 logger.info("Database module loaded.")
+async def set_admin_permission(admin_id, permission, is_allowed):
+    return await set_admin_permissions(
+        admin_id,
+        permission,
+        is_allowed
+    )

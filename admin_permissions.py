@@ -10,13 +10,13 @@ from database import (
 logger = logging.getLogger(__name__)
 
 
-# ==========================================
+# =========================================================
 # AVAILABLE PERMISSIONS
-# ==========================================
+# =========================================================
 
 PERMISSIONS = {
     "channel_management": "Channel add, remove aur manage karna",
-    "quantity_management": "Channel quantity change karna",
+    "quantity_management": "Channel aur service quantity manage karna",
     "reports": "Reports dekhna",
     "panel_management": "SMM panels add aur remove karna",
     "service_management": "Service IDs manage karna",
@@ -27,29 +27,40 @@ PERMISSIONS = {
 }
 
 
-# ==========================================
+# =========================================================
 # OWNER CHECK
-# ==========================================
+# =========================================================
 
 def is_owner(user_id: int) -> bool:
-    return user_id == OWNER_ID
+    try:
+        return int(user_id) == int(OWNER_ID)
+    except (TypeError, ValueError):
+        return False
 
 
-# ==========================================
+# =========================================================
 # ADMIN CHECK
-# ==========================================
+# =========================================================
 
 async def is_admin(user_id: int) -> bool:
     if is_owner(user_id):
         return True
 
-    admin = await get_admin(user_id)
-    return admin is not None
+    try:
+        admin = await get_admin(int(user_id))
+        return admin is not None
+
+    except Exception:
+        logger.exception(
+            "Admin check failed for user_id=%s",
+            user_id,
+        )
+        return False
 
 
-# ==========================================
+# =========================================================
 # GET USER PERMISSIONS
-# ==========================================
+# =========================================================
 
 async def get_user_permissions(user_id: int) -> dict:
 
@@ -59,29 +70,42 @@ async def get_user_permissions(user_id: int) -> dict:
             for permission in PERMISSIONS
         }
 
-    admin = await get_admin(user_id)
+    try:
+        admin = await get_admin(int(user_id))
 
-    if not admin:
+        if not admin:
+            return {}
+
+        permissions = await get_admin_permissions(
+            admin["id"]
+        )
+
+        if not isinstance(permissions, dict):
+            return {}
+
+        result = {}
+
+        for permission in PERMISSIONS:
+            if permission == "admin_management":
+                result[permission] = False
+            else:
+                result[permission] = bool(
+                    permissions.get(permission, False)
+                )
+
+        return result
+
+    except Exception:
+        logger.exception(
+            "Could not load permissions for user_id=%s",
+            user_id,
+        )
         return {}
 
-    permissions = await get_admin_permissions(admin["id"])
 
-    result = {}
-
-    for permission in PERMISSIONS:
-        if permission == "admin_management":
-            result[permission] = False
-        else:
-            result[permission] = bool(
-                permissions.get(permission, False)
-            )
-
-    return result
-
-
-# ==========================================
+# =========================================================
 # CHECK SPECIFIC PERMISSION
-# ==========================================
+# =========================================================
 
 async def has_permission(
     user_id: int,
@@ -99,28 +123,45 @@ async def has_permission(
     if is_owner(user_id):
         return True
 
-    # Admin management is Owner-only.
+    # Admin management is always Owner-only.
     if permission == "admin_management":
         return False
 
-    admin = await get_admin(user_id)
+    try:
+        admin = await get_admin(int(user_id))
 
-    if not admin:
+        if not admin:
+            return False
+
+        permissions = await get_admin_permissions(
+            admin["id"]
+        )
+
+        if not isinstance(permissions, dict):
+            return False
+
+        return bool(permissions.get(permission, False))
+
+    except Exception:
+        logger.exception(
+            "Permission check failed: user_id=%s permission=%s",
+            user_id,
+            permission,
+        )
         return False
 
-    permissions = await get_admin_permissions(admin["id"])
 
-    return bool(permissions.get(permission, False))
-
-
-# ==========================================
+# =========================================================
 # CHECK MULTIPLE PERMISSIONS
-# ==========================================
+# =========================================================
 
 async def has_any_permission(
     user_id: int,
     permissions: list,
 ) -> bool:
+
+    if is_owner(user_id):
+        return True
 
     for permission in permissions:
         if await has_permission(user_id, permission):
@@ -134,6 +175,9 @@ async def has_all_permissions(
     permissions: list,
 ) -> bool:
 
+    if is_owner(user_id):
+        return True
+
     for permission in permissions:
         if not await has_permission(user_id, permission):
             return False
@@ -141,17 +185,17 @@ async def has_all_permissions(
     return True
 
 
-# ==========================================
+# =========================================================
 # PERMISSION DETAILS
-# ==========================================
+# =========================================================
 
 def get_available_permissions() -> dict:
     return PERMISSIONS.copy()
 
 
-# ==========================================
+# =========================================================
 # USER ACCESS INFORMATION
-# ==========================================
+# =========================================================
 
 async def get_access_info(user_id: int) -> dict:
 
@@ -161,32 +205,54 @@ async def get_access_info(user_id: int) -> dict:
             "role": "Owner",
             "is_owner": True,
             "is_admin": True,
+            "permissions": get_available_permissions_enabled(),
+        }
+
+    try:
+        admin = await get_admin(int(user_id))
+
+        if not admin:
+            return {
+                "user_id": user_id,
+                "role": "User",
+                "is_owner": False,
+                "is_admin": False,
+                "permissions": {},
+            }
+
+        return {
+            "user_id": user_id,
+            "role": "Admin",
+            "is_owner": False,
+            "is_admin": True,
             "permissions": await get_user_permissions(user_id),
         }
 
-    admin = await get_admin(user_id)
+    except Exception:
+        logger.exception(
+            "Could not get access information for user_id=%s",
+            user_id,
+        )
 
-    if not admin:
         return {
             "user_id": user_id,
-            "role": "User",
+            "role": "Unknown",
             "is_owner": False,
             "is_admin": False,
             "permissions": {},
         }
 
+
+def get_available_permissions_enabled() -> dict:
     return {
-        "user_id": user_id,
-        "role": "Admin",
-        "is_owner": False,
-        "is_admin": True,
-        "permissions": await get_user_permissions(user_id),
+        permission: True
+        for permission in PERMISSIONS
     }
 
 
-# ==========================================
+# =========================================================
 # PERMISSION DENIED MESSAGE
-# ==========================================
+# =========================================================
 
 def permission_denied_message() -> str:
     return (
@@ -196,4 +262,4 @@ def permission_denied_message() -> str:
     )
 
 
-logger.info("Admin permissions module loaded.")
+logger.info("Admin permissions module loaded successfully.")

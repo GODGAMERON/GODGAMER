@@ -53,7 +53,6 @@ async def init_db():
             )
         """)
 
-        # Safe additions for an older channels table.
         await conn.execute("""
             ALTER TABLE channels
                 ADD COLUMN IF NOT EXISTS username TEXT,
@@ -68,7 +67,6 @@ async def init_db():
                 ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()
         """)
 
-        # Preserve channel usernames when upgrading from the legacy schema.
         await conn.execute("""
             DO $$
             BEGIN
@@ -88,6 +86,7 @@ async def init_db():
             idx_channels_chat_id ON channels(chat_id)
             WHERE chat_id IS NOT NULL
         """)
+
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS
             idx_channels_username ON channels(LOWER(username))
@@ -134,14 +133,10 @@ async def init_db():
             )
         """)
 
-        # Per-service quantity (each service has an independent amount).
         await conn.execute("""
             ALTER TABLE channel_services
             ADD COLUMN IF NOT EXISTS quantity BIGINT NOT NULL DEFAULT 500
         """)
-
-        # Existing channels should keep their current state. New channels are
-        # inserted with automation enabled by add_channel().
 
         # ----------------------------------
         # ADMINS
@@ -169,18 +164,19 @@ async def init_db():
             )
         """)
 
-        # Compatibility additions for older permission table layouts.
         await conn.execute("""
             ALTER TABLE admin_permissions
                 ADD COLUMN IF NOT EXISTS permission TEXT,
                 ADD COLUMN IF NOT EXISTS is_allowed BOOLEAN NOT NULL DEFAULT FALSE,
                 ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         """)
+
         permission_columns = (
             "channel_management", "quantity_management", "reports",
             "panel_management", "service_management", "order_management",
             "admin_management", "automation_management", "system_management",
         )
+
         for permission_name in permission_columns:
             column_exists = await conn.fetchval("""
                 SELECT EXISTS (
@@ -188,8 +184,8 @@ async def init_db():
                     WHERE table_name = 'admin_permissions' AND column_name = $1
                 )
             """, permission_name)
+
             if column_exists:
-                # Column names come only from the fixed whitelist above.
                 await conn.execute(f"""
                     INSERT INTO admin_permissions (admin_id, permission, is_allowed)
                     SELECT admin_id, '{permission_name}', COALESCE({permission_name}, FALSE)
@@ -403,7 +399,6 @@ async def remove_channel(identifier):
         if not channel:
             return False
 
-        # Keep historical orders; deactivate the channel.
         await conn.execute("""
             UPDATE channels
             SET is_active = FALSE,
@@ -596,6 +591,7 @@ async def add_channel_service(
 ):
     if not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Service quantity must be a positive integer.")
+
     db = get_pool()
 
     async with db.acquire() as conn:
@@ -649,13 +645,16 @@ async def get_channel_services(channel_id, active_only=True):
 async def set_channel_service_quantity(channel_id, service_id, quantity):
     if not isinstance(quantity, int) or quantity <= 0:
         raise ValueError("Service quantity must be a positive integer.")
+
     db = get_pool()
+
     async with db.acquire() as conn:
         result = await conn.execute("""
             UPDATE channel_services
             SET quantity = $3
             WHERE channel_id = $1 AND service_id = $2 AND is_active = TRUE
         """, channel_id, str(service_id), quantity)
+
         return result.endswith("1")
 
 

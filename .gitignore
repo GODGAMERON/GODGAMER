@@ -1,0 +1,23 @@
+
+# Java compiled files
+*.class
+
+# Maven build output
+target/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Environment files and secrets
+.env
+.env.local
+
+# Logs
+*.log
+logs/

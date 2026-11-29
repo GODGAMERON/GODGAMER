@@ -7,7 +7,8 @@ from aiogram.types import Message
 from config import OWNER_ID
 from database import (
     add_admin, remove_admin, get_admin, get_all_admins,
-    set_admin_permission, get_admin_permissions,
+    set_admin_permissions as set_admin_permission,
+get_admin_permissions,
 )
 from admin_permissions import PERMISSIONS, is_owner
 

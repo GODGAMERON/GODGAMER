@@ -32,8 +32,6 @@ PERMISSIONS = {
 # ==========================================
 
 def is_owner(user_id: int) -> bool:
-    """Check whether a Telegram user is the bot Owner."""
-
     return user_id == OWNER_ID
 
 
@@ -42,13 +40,10 @@ def is_owner(user_id: int) -> bool:
 # ==========================================
 
 async def is_admin(user_id: int) -> bool:
-    """Check whether a user is an active Admin."""
-
     if is_owner(user_id):
         return True
 
     admin = await get_admin(user_id)
-
     return admin is not None
 
 
@@ -57,7 +52,6 @@ async def is_admin(user_id: int) -> bool:
 # ==========================================
 
 async def get_user_permissions(user_id: int) -> dict:
-    """Return all permissions available to a user."""
 
     if is_owner(user_id):
         return {
@@ -72,10 +66,17 @@ async def get_user_permissions(user_id: int) -> dict:
 
     permissions = await get_admin_permissions(admin["id"])
 
-    return {
-        permission: permissions.get(permission, False)
-        for permission in PERMISSIONS
-    }
+    result = {}
+
+    for permission in PERMISSIONS:
+        if permission == "admin_management":
+            result[permission] = False
+        else:
+            result[permission] = bool(
+                permissions.get(permission, False)
+            )
+
+    return result
 
 
 # ==========================================
@@ -84,20 +85,23 @@ async def get_user_permissions(user_id: int) -> dict:
 
 async def has_permission(
     user_id: int,
-    permission: str
+    permission: str,
 ) -> bool:
-    """Check whether a user has a particular permission."""
 
     if permission not in PERMISSIONS:
         logger.warning(
             "Unknown permission requested: %s",
-            permission
+            permission,
         )
         return False
 
-    # Owner always has full access.
+    # Owner has complete access.
     if is_owner(user_id):
         return True
+
+    # Admin management is Owner-only.
+    if permission == "admin_management":
+        return False
 
     admin = await get_admin(user_id)
 
@@ -106,7 +110,7 @@ async def has_permission(
 
     permissions = await get_admin_permissions(admin["id"])
 
-    return permissions.get(permission, False) is True
+    return bool(permissions.get(permission, False))
 
 
 # ==========================================
@@ -115,9 +119,8 @@ async def has_permission(
 
 async def has_any_permission(
     user_id: int,
-    permissions: list
+    permissions: list,
 ) -> bool:
-    """Return True if the user has at least one permission."""
 
     for permission in permissions:
         if await has_permission(user_id, permission):
@@ -128,9 +131,8 @@ async def has_any_permission(
 
 async def has_all_permissions(
     user_id: int,
-    permissions: list
+    permissions: list,
 ) -> bool:
-    """Return True only if the user has every permission."""
 
     for permission in permissions:
         if not await has_permission(user_id, permission):
@@ -144,8 +146,6 @@ async def has_all_permissions(
 # ==========================================
 
 def get_available_permissions() -> dict:
-    """Return the available permission names and descriptions."""
-
     return PERMISSIONS.copy()
 
 
@@ -154,7 +154,6 @@ def get_available_permissions() -> dict:
 # ==========================================
 
 async def get_access_info(user_id: int) -> dict:
-    """Return user role and permission information."""
 
     if is_owner(user_id):
         return {
@@ -186,12 +185,10 @@ async def get_access_info(user_id: int) -> dict:
 
 
 # ==========================================
-# PERMISSION MESSAGE
+# PERMISSION DENIED MESSAGE
 # ==========================================
 
 def permission_denied_message() -> str:
-    """Return a standard access-denied message."""
-
     return (
         "❌ <b>Permission Denied!</b>\n\n"
         "Aapko is command ko use karne ki permission nahi hai.\n"

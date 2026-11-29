@@ -19,17 +19,19 @@ public class Main {
 
         System.out.println("Starting Telegram SMM Bot...");
 
+        Runtime.getRuntime().addShutdownHook(
+                new Thread(Main::shutdown)
+        );
+
         try {
             Database.initialize();
 
             System.out.println("Database connected successfully.");
 
+            // Remove any existing webhook before long polling.
+            HttpApi.deleteWebhook();
+
             startAutomation();
-
-            Runtime.getRuntime().addShutdownHook(
-                    new Thread(Main::shutdown)
-            );
-
             startTelegramPolling();
 
         } catch (Exception e) {
@@ -70,24 +72,45 @@ public class Main {
             try {
                 JsonNode updates = HttpApi.getUpdates(offset);
 
-                if (!updates.isArray()) {
+                if (updates == null || !updates.isArray()) {
+                    Thread.sleep(1000);
                     continue;
                 }
 
                 for (JsonNode update : updates) {
 
-                    long updateId = update.path("update_id").asLong();
-
-                    offset = updateId + 1;
-
-                    if (update.has("message")) {
-                        Commands.handle(update.path("message"));
+                    if (!RUNNING.get()) {
+                        break;
                     }
 
-                    if (update.has("channel_post")) {
-                        Automation.processChannelPost(
-                                update.path("channel_post")
+                    long updateId = update.path("update_id").asLong(-1);
+
+                    try {
+                        if (update.has("message")) {
+                            Commands.handle(update.path("message"));
+                        }
+
+                        if (update.has("channel_post")) {
+                            Automation.processChannelPost(
+                                    update.path("channel_post")
+                            );
+                        }
+
+                        // Advance offset only after processing this update.
+                        if (updateId >= 0) {
+                            offset = updateId + 1;
+                        }
+
+                    } catch (Exception e) {
+                        System.err.println(
+                                "Update processing error: " + e.getMessage()
                         );
+                        e.printStackTrace();
+
+                        // Avoid repeatedly processing the same bad update.
+                        if (updateId >= 0) {
+                            offset = updateId + 1;
+                        }
                     }
                 }
 
@@ -130,3 +153,4 @@ public class Main {
         System.out.println("Bot stopped.");
     }
 }
+

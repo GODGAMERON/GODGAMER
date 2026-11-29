@@ -30,24 +30,29 @@ public final class HttpApi {
     private HttpApi() {
     }
 
-    private static String postForm(String url, Map<String, String> params)
-            throws IOException, InterruptedException {
+    private static String postForm(
+            String url,
+            Map<String, String> params
+    ) throws IOException, InterruptedException {
 
         StringBuilder body = new StringBuilder();
 
         for (Map.Entry<String, String> entry : params.entrySet()) {
+
             if (!body.isEmpty()) {
                 body.append("&");
             }
 
             body.append(URLEncoder.encode(
-                    entry.getKey(), StandardCharsets.UTF_8
+                    entry.getKey(),
+                    StandardCharsets.UTF_8
             ));
 
             body.append("=");
 
             body.append(URLEncoder.encode(
-                    entry.getValue(), StandardCharsets.UTF_8
+                    entry.getValue(),
+                    StandardCharsets.UTF_8
             ));
         }
 
@@ -66,7 +71,9 @@ public final class HttpApi {
                 HttpResponse.BodyHandlers.ofString()
         );
 
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        if (response.statusCode() < 200
+                || response.statusCode() >= 300) {
+
             throw new IOException(
                     "HTTP error " + response.statusCode()
                             + ": " + response.body()
@@ -89,12 +96,26 @@ public final class HttpApi {
         JsonNode result = MAPPER.readTree(response);
 
         if (!result.path("ok").asBoolean(false)) {
+
             throw new IOException(
-                    "Telegram API error: " + result.path("description").asText()
+                    "Telegram API error: "
+                            + result.path("description").asText()
             );
         }
 
         return result.path("result");
+    }
+
+    public static void deleteWebhook()
+            throws IOException, InterruptedException {
+
+        Map<String, String> params = new LinkedHashMap<>();
+
+        params.put("drop_pending_updates", "false");
+
+        telegram("deleteWebhook", params);
+
+        System.out.println("Telegram webhook removed successfully.");
     }
 
     public static JsonNode getUpdates(long offset)
@@ -104,13 +125,18 @@ public final class HttpApi {
 
         params.put("offset", String.valueOf(offset));
         params.put("timeout", "30");
-        params.put("allowed_updates", "[\"message\",\"channel_post\"]");
+        params.put(
+                "allowed_updates",
+                "[\"message\",\"channel_post\"]"
+        );
 
         return telegram("getUpdates", params);
     }
 
-    public static void sendMessage(long chatId, String message)
-            throws IOException, InterruptedException {
+    public static void sendMessage(
+            long chatId,
+            String message
+    ) throws IOException, InterruptedException {
 
         Map<String, String> params = new LinkedHashMap<>();
 
@@ -140,7 +166,10 @@ public final class HttpApi {
         return MAPPER.createObjectNode();
     }
 
-    public static JsonNode parse(String json) throws IOException {
+    public static JsonNode parse(String json)
+            throws IOException {
+
         return MAPPER.readTree(json);
     }
 }
+

@@ -1,30 +1,66 @@
+
 const TelegramBot = require('node-telegram-bot-api');
 
 console.log('Bot Initialization Started...');
 
-// ENV CONFIGURATION
+// =====================================
+// ENVIRONMENT CONFIGURATION
+// =====================================
+
 const token = process.env.BOT_TOKEN;
+
 if (!token) {
-    console.error('CRITICAL: BOT_TOKEN is missing in environment variables');
+    console.error('CRITICAL: BOT_TOKEN is missing!');
     process.exit(1);
 }
 
-// SMMULITE PANEL CONFIG
+// =====================================
+// SMM PANEL CONFIGURATION
+// =====================================
+
 const ACTIVE_PANEL = {
-    name: "SMMILITE",
-    url: "https://smmlite.com/api/v2", 
-    key: process.env.API_KEY,
-    service: "6855"
+    name: 'SMMILITE',
+    url: 'https://smmlite.com/api/v2',
+    key: process.env.SMM_API_KEY || process.env.API_KEY,
+    service: '6855'
 };
 
 if (!ACTIVE_PANEL.key) {
-    console.warn('WARNING: API_KEY is missing in environment variables. Orders will fail.');
+    console.error('CRITICAL: SMM API KEY is missing!');
+    process.exit(1);
 }
 
-const bot = new TelegramBot(token, { polling: true });
+// =====================================
+// QUANTITY ROTATION
+// =====================================
+
+// Har new post par agli quantity select hogi.
+const QUANTITIES = [180, 300, 500];
+
+let quantityIndex = 0;
+
+function getNextQuantity() {
+    return QUANTITIES[quantityIndex];
+}
+
+function moveToNextQuantity() {
+    quantityIndex = (quantityIndex + 1) % QUANTITIES.length;
+}
+
+// =====================================
+// TELEGRAM BOT
+// =====================================
+
+const bot = new TelegramBot(token, {
+    polling: true
+});
+
 console.log('Bot Started Successfully and Polling...');
 
-// YOUR CHANNELS
+// =====================================
+// ALLOWED CHANNELS
+// =====================================
+
 const CHANNELS = [
     '@TRICKVIP',
     '@RAIIBHAII0009',
@@ -32,118 +68,246 @@ const CHANNELS = [
     '@VIPGODGAMER',
     '@DMKING100X',
     '@Raja_Game_bunny'
-];
+].map(channel => channel.toLowerCase());
 
-// MEMORY-SAFE DUPLICATE PROTECTION
-let processedLogs = [];
+// =====================================
+// DUPLICATE POST PROTECTION
+// =====================================
 
-// SEND ORDER FUNCTION
+const processedLogs = new Set();
+
+function isDuplicate(key) {
+    return processedLogs.has(key);
+}
+
+function saveProcessed(key) {
+    processedLogs.add(key);
+
+    // Memory protection
+    if (processedLogs.size > 5000) {
+        const firstKey = processedLogs.values().next().value;
+        processedLogs.delete(firstKey);
+    }
+}
+
+// =====================================
+// SEND ORDER TO SMM PANEL
+// =====================================
+
 async function sendOrder(link, quantity) {
+
     try {
-        console.log("Sending | Link: " + link + " | Qty: " + quantity);
-        
+
+        console.log('-----------------------------');
+        console.log('Panel:', ACTIVE_PANEL.name);
+        console.log('Link:', link);
+        console.log('Quantity:', quantity);
+
         const params = new URLSearchParams();
-        params.append("key", ACTIVE_PANEL.key || "");
-        params.append("action", "add");
-        params.append("service", ACTIVE_PANEL.service);
-        params.append("link", link);
-        params.append("quantity", quantity.toString());
-        
+
+        params.append('key', ACTIVE_PANEL.key);
+        params.append('action', 'add');
+        params.append('service', ACTIVE_PANEL.service);
+        params.append('link', link);
+        params.append('quantity', quantity.toString());
+
         const response = await fetch(ACTIVE_PANEL.url, {
             method: 'POST',
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded'
+            },
             body: params.toString()
         });
 
         const responseText = await response.text();
-        console.log("Raw API Response:", responseText);
+
+        console.log('Panel Response:', responseText);
+
+        if (!response.ok) {
+            console.error('HTTP Error:', response.status);
+            return false;
+        }
 
         let data;
+
         try {
             data = JSON.parse(responseText);
-        } catch (e) {
-            console.log("Panel returned non-JSON text. Link or API Key might be invalid.");
+        } catch (error) {
+            console.error('Invalid JSON response from panel.');
             return false;
         }
-        
+
         if (data && data.order) {
-            console.log("Order Success ID: " + data.order);
+
+            console.log('ORDER SUCCESS!');
+            console.log('Order ID:', data.order);
+            console.log('Quantity:', quantity);
+
             return true;
-        } else if (data && data.error) {
-            console.log("Panel Error: " + data.error);
-            return false;
-        } else {
-            console.log("Order Failed: Unknown response structure");
-            return false;
+
         }
-    } catch (err) {
-        console.log("Network/Panel Connection Error: " + err.message);
+
+        if (data && data.error) {
+
+            console.error('PANEL ERROR:', data.error);
+            return false;
+
+        }
+
+        console.error('Unknown panel response.');
+
+        return false;
+
+    } catch (error) {
+
+        console.error('Panel Connection Error:', error.message);
+
         return false;
     }
 }
 
-// BOT CHANNEL POST HANDLER
-bot.on('channel_post', async (msg) => {
-    try {
-        const username = msg.sender_chat?.username || msg.chat?.username;
-        const measure_id = msg.message_id;
-        
-        if (!username || !measure_id) return;
+// =====================================
+// PROCESS NEW CHANNEL POST
+// =====================================
 
-        // Unique Key Protection
-        const uniqKey = username.toLowerCase() + "_" + measure_id;
-        if (processedLogs.includes(uniqKey)) {
-            console.log("Duplicate Post Skipped: " + uniqKey);
+async function processChannelPost(msg) {
+
+    try {
+
+        const username =
+            msg.chat?.username ||
+            msg.sender_chat?.username;
+
+        const messageId = msg.message_id;
+
+        if (!username || !messageId) {
+            console.log('Post skipped: Public username unavailable.');
             return;
         }
-        processedLogs.push(uniqKey);
-        if (processedLogs.length > 100) processedLogs.shift();
 
-        const cleanUsername = username.replace("@", "");
-        
-        // 🔗 [सुपर फिक्स]: बिना बैक-टिक (`) और बिना $ के साधारण जोड़कर असली टेलीग्राम लिंक बनाना
-        // इससे पैनल को बिल्कुल सही लिंक जैसे https://t.me/ जाएगा।
-        const link = "https://t.me/" + cleanUsername + "/" + measure_id;
-        console.log("New Post Detected:", link);
+        const cleanUsername = username.replace('@', '');
 
-        // Channel Authorization
-        const channelUsername = "@" + cleanUsername;
-        const isAllowed = CHANNELS.some(ch => ch.toLowerCase() === channelUsername.toLowerCase());
+        const channelUsername = '@' + cleanUsername;
+
+        // Channel authorization
+        const isAllowed = CHANNELS.includes(
+            channelUsername.toLowerCase()
+        );
 
         if (!isAllowed) {
-            console.log("Channel " + channelUsername + " not in allowed list");
+            console.log('Unauthorized channel:', channelUsername);
             return;
         }
 
-        const burst = [ 370 ];
-        let allSuccessful = true;
+        // Unique post identification
+        const uniqueKey =
+            cleanUsername.toLowerCase() + '_' + messageId;
 
-        for (let qty of burst) {
-            const success = await sendOrder(link, qty);
-            if (!success) {
-                allSuccessful = false;
-                break;
-            }
-            console.log("Waiting 30 seconds before next burst item (" + qty + ")...");
-            await new Promise(r => setTimeout(r, 30000));
+        if (isDuplicate(uniqueKey)) {
+
+            console.log('Duplicate Post Skipped:', uniqueKey);
+            return;
         }
 
-if (allSuccessful) {
-            console.log("All orders processed successfully for " + link);
+        // Mark post before sending to prevent duplicate processing.
+        saveProcessed(uniqueKey);
+
+        // Create Telegram post link
+        const link =
+            'https://t.me/' + cleanUsername + '/' + messageId;
+
+        console.log('=============================');
+        console.log('NEW POST DETECTED');
+        console.log('Channel:', channelUsername);
+        console.log('Post Link:', link);
+
+        // Select next quantity
+        const quantity = getNextQuantity();
+
+        console.log('Selected Quantity:', quantity);
+
+        // Place exactly ONE order
+        const success = await sendOrder(link, quantity);
+
+        if (success) {
+
+            // Advance sequence only after successful order
+            moveToNextQuantity();
+
+            console.log('ORDER COMPLETED SUCCESSFULLY');
+            console.log('Next Quantity:', getNextQuantity());
+
         } else {
-            console.log("Failed to complete all burst orders for " + link);
+
+            console.log('ORDER FAILED');
+            console.log(
+                'Quantity sequence will remain:',
+                quantity
+            );
+
         }
 
-    } catch (err) {
-        console.log("System Error: " + err.message);
+        console.log('=============================');
+
+    } catch (error) {
+
+        console.error('Post Processing Error:', error.message);
+
     }
+}
+
+// =====================================
+// SERIAL POST PROCESSING QUEUE
+// =====================================
+
+// Posts are processed one by one to avoid
+// quantity sequence conflicts.
+
+let postQueue = Promise.resolve();
+
+bot.on('channel_post', (msg) => {
+
+    postQueue = postQueue
+        .then(() => processChannelPost(msg))
+        .catch(error => {
+            console.error('Queue Error:', error.message);
+        });
+
 });
 
-// Error handling for bot layers
+// =====================================
+// TELEGRAM ERROR HANDLING
+// =====================================
+
 bot.on('polling_error', (error) => {
-    console.log('Polling Error: ' + error.message);
+
+    console.error('Telegram Polling Error:', error.message);
+
+    if (error.response?.body) {
+        console.error('Telegram Response:', error.response.body);
+    }
+
 });
 
 bot.on('error', (error) => {
-    console.log('Bot Error: ' + error.message);
+
+    console.error('Telegram Bot Error:', error.message);
+
 });
+
+// =====================================
+// PROCESS ERROR HANDLING
+// =====================================
+
+process.on('unhandledRejection', (error) => {
+    console.error('Unhandled Rejection:', error);
+});
+
+process.on('uncaughtException', (error) => {
+    console.error('Uncaught Exception:', error);
+});
+
+console.log('Quantity Rotation System Ready!');
+console.log('Quantities:', QUANTITIES.join(' -> '));
+console.log('Active Panel:', ACTIVE_PANEL.name);
+console.log('Service ID:', ACTIVE_PANEL.service);

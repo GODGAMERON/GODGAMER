@@ -115,7 +115,7 @@ bot.on('channel_post', async (msg) => {
             return;
         }
 
-        const burst = [370];
+        const burst = [ 370 ];
         let allSuccessful = true;
 
         for (let qty of burst) {

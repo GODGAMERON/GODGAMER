@@ -67,7 +67,7 @@ const CHANNELS = [
     '@LIONMODEON',
     '@VIPGODGAMER',
     '@DMKING100X',
-    '@Raja_Game_bunny'
+    '@misterofficial1'
 ].map(channel => channel.toLowerCase());
 
 // =====================================

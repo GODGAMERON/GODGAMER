@@ -27,10 +27,10 @@ console.log('Bot Started Successfully and Polling...');
 // YOUR CHANNELS
 const CHANNELS = [
     '@TRICKVIP',
-    '@RAIIBHAII0009'
-    '@LIONMODEON'
-    '@VIPGODGAMER'
-    '@DMKING100X'
+    '@RAIIBHAII0009',
+    '@LIONMODEON',
+    '@VIPGODGAMER',
+    '@DMKING100X',
     '@Raja_Game_bunny'
 ];
 

@@ -35,7 +35,7 @@ if (!ACTIVE_PANEL.key) {
 // =====================================
 
 // Har new post par agli quantity select hogi.
-const QUANTITIES = [180, 300, 500];
+const QUANTITIES = [180, 200, 250];
 
 let quantityIndex = 0;
 
@@ -63,7 +63,7 @@ console.log('Bot Started Successfully and Polling...');
 
 const CHANNELS = [
     '@TRICKVIP',
-    '@RAIIBHAII0009',
+    '@RAIISARKAR',
     '@LIONMODEON',
     '@VIPGODGAMER',
     '@DMKING100X',

@@ -35,7 +35,7 @@ if (!ACTIVE_PANEL.key) {
 // =====================================
 
 // Har new post par agli quantity select hogi.
-const QUANTITIES = [180, 200, 250];
+const QUANTITIES = [100, 150, 180];
 
 let quantityIndex = 0;
 
@@ -66,7 +66,6 @@ const CHANNELS = [
     '@RAIISARKAR',
     '@LIONMODEON',
     '@VIPGODGAMER',
-    '@DMKING100X',
     '@misterofficial1'
 ].map(channel => channel.toLowerCase());
 
